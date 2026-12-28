@@ -71,7 +71,7 @@ def parse_smart(data):
             "worst": a["worst"],
             "threshold": a["thresh"],
             "raw_value": a["raw"]["value"],
-            "raw_text": a["raw"]["text"]
+            "raw_text": a["raw"]["string"]
         })
     return {
         "state": "active",

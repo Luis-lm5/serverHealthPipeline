@@ -61,7 +61,7 @@ def is_standby(data, code):
         return False
     messages = data["smartctl"].get("messages", [])
     for m in messages:
-        if "STANDBY" in m["String"].upper():
+        if "STANDBY" in m["string"].upper():
             return True
     return False
     

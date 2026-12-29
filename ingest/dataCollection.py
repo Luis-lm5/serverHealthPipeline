@@ -6,9 +6,16 @@ import os
 import shutil
 import json
 import subprocess
+import logging
 
+# Constants
 INTERVAL_MINUTES = 15
 TIMEZONE = ZoneInfo("America/Phoenix")
+MOUNTS = ["/", "/srv/data"]
+DRIVE_DEVICE = "/dev/sda"
+SMARTCTL_CMD = ["sudo", "-n", "/usr/sbin/smartctl", "-d", "sat", "-n", "standby",
+                "-j", "-a", DRIVE_DEVICE]
+log = logging.getLogger("collector")
 
 def floor_to_interval(minutes = INTERVAL_MINUTES):
     currTime = datetime.now(TIMEZONE)
@@ -36,7 +43,6 @@ def collect_host():
             }
 
 # Disk size report
-MOUNTS = ["/", "/srv/data"]
 def collect_disk_usage():
     rows = []
     for mount in MOUNTS:
@@ -49,10 +55,32 @@ def collect_disk_usage():
                      "free_bytes": diskUsage.free
                     })
     return rows
-# 
-DRIVE_DEVICE = "/dev/sda"
-SMARTCTL_CMD = ["sudo", "-n", "/usr/sbin/smartctl", "-d", "sat", "-n", "standby",
-                "-j", "-a", DRIVE_DEVICE]
+
+def is_standby(data, code):
+    if not data or not (code & 2):
+        return False
+    messages = data["smartctl"].get("messages", [])
+    for m in messages:
+        if "STANDBY" in m["String"].upper():
+            return True
+    return False
+    
+def collect_drive():
+    for attempt in (1, 2):
+        try:
+            data, code = run_smartctl()
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            log.warning("smartctl attempt %d failed: %s", attempt, exc)
+            continue
+        if data and "ata_smart_attributes" in data:
+            return parse_smart(data)
+        elif is_standby(data, code):
+            return {"state": "standby"}
+        else:
+            log.warning("smartctl attempt %d gave no SMART data (exit code %d)", attempt, code)
+    return {"state": "error"}
+
+# adds smartctl reader
 def run_smartctl():
     result = subprocess.run(SMARTCTL_CMD, capture_output = True, text = True, timeout=60)
     try:
@@ -84,12 +112,12 @@ def parse_smart(data):
         "attributes": attributes
     }
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO,
+                        format= "%(asctime)s %(levelname)s %(message)s")
     print(floor_to_interval())
     print(collect_host())
     print(collect_disk_usage())
+    drive = collect_drive()
+    print(drive["state"], drive.get("temperature_c"), len(drive.get("attributes", [])))
     
-    data, code = run_smartctl()
-    print("exit code:", code)
-    if data:
-        drive = parse_smart(data)
-        print(drive["temperature_c"], drive["smart_passed"], len(drive["attributes"]))
+    

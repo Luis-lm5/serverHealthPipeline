@@ -7,6 +7,8 @@ import shutil
 import json
 import subprocess
 import logging
+import argparse
+import sys
 
 # Constants
 INTERVAL_MINUTES = 15
@@ -111,13 +113,32 @@ def parse_smart(data):
         "power_on_hours": data["power_on_time"]["hours"],
         "attributes": attributes
     }
-if __name__ == "__main__":
+# to combine all readings into one 
+def main():
+    parser = argparse.ArgumentParser(description="Collect server health metrics.")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print the reading as JSON instead of storing it")
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO,
-                        format= "%(asctime)s %(levelname)s %(message)s")
-    print(floor_to_interval())
-    print(collect_host())
-    print(collect_disk_usage())
-    drive = collect_drive()
-    print(drive["state"], drive.get("temperature_c"), len(drive.get("attributes", [])))
-    
+                        format="%(asctime)s %(levelname)s %(message)s")
+
+    reading = {"collected_at": floor_to_interval().isoformat()}
+    collectors = (("drive", collect_drive),
+                  ("host", collect_host),
+                  ("disk_usage", collect_disk_usage))
+    for name, func in collectors:
+        try:
+            reading[name] = func()
+        except Exception:
+            log.exception("collecting %s failed", name)
+            reading[name] = None
+
+    if args.dry_run:
+        print(json.dumps(reading, indent=2))
+        return 0
+    log.error("database storage is added in Phase 3; use --dry-run for now")
+    return 1
+
+if __name__ == "__main__":
+    sys.exit(main())
     

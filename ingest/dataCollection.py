@@ -9,6 +9,7 @@ import subprocess
 import logging
 import argparse
 import sys
+from pathlib import Path
 
 # Constants
 INTERVAL_MINUTES = 15
@@ -18,6 +19,7 @@ DRIVE_DEVICE = "/dev/sda"
 SMARTCTL_CMD = ["sudo", "-n", "/usr/sbin/smartctl", "-d", "sat", "-n", "standby",
                 "-j", "-a", DRIVE_DEVICE]
 log = logging.getLogger("collector")
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 def floor_to_interval(minutes = INTERVAL_MINUTES):
     currTime = datetime.now(TIMEZONE)
@@ -113,6 +115,22 @@ def parse_smart(data):
         "power_on_hours": data["power_on_time"]["hours"],
         "attributes": attributes
     }
+def load_settings(path = ENV_FILE):
+    settings = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            settings[key] = value
+    return settings
+
+def connect():
+    import psycopg  # for virtual environment
+    s = load_settings()
+    return psycopg.connect(host=s["DB_HOST"], dbname=s["DB_NAME"],
+                           user=s["DB_USER"], password=s["DB_PASSWORD"],
+                           connect_timeout=10)
+
 # to combine all readings into one 
 def main():
     parser = argparse.ArgumentParser(description="Collect server health metrics.")

@@ -61,7 +61,8 @@ not_null and unique on keys, accepted_values on state, value-range checks (tempe
 - grafana_ro: read-only on marts
 
 ## Backups
-Nightly pg_dump to /srv/data/backups, plus a copy pulled to the laptop with rsync.
+Edit: Nightly pg_dump to /srv/data/backups, plus a copy pulled to the laptop with rsync.
+Add: Planned for marts history after dbt phase
 
 ## Packaging
 Native installs: PostgreSQL and Grafana from apt, Python and dbt in separate virtual environments, systemd timers. There will be no Docker for this in order to keep everything simple.

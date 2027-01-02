@@ -5,3 +5,4 @@ __pycache__/
 profiles.yml
 dbt/target/
 dbt/logs/
+.venv-dbt/

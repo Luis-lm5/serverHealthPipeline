@@ -132,13 +132,23 @@ def connect():
                            connect_timeout=10)
 # INSERT INTO raw.host_metrics
 def insert_host(conn, collected_at, host):
-    conn.execute((collected_at, host["cpu_temp_c"], host["uptime_seconds"],
+    conn.execute(
+        """INSERT INTO raw.host_metrics
+               (collected_at, cpu_temp_c, uptime_seconds, load_1m, mem_available_bytes)
+           VALUES (%s, %s, %s, %s, %s)
+           ON CONFLICT DO NOTHING""",
+         (collected_at, host["cpu_temp_c"], host["uptime_seconds"],
          host["load_1m"], host["mem_available_bytes"]))
 
 # INSERT INTO raw.disk_usage
 def insert_disk_usage(conn, collected_at, rows):
     for row in rows:
-        conn.execute((collected_at, row["mount_point"], row["total_bytes"],
+        conn.execute(
+            """INSERT INTO raw.disk_usage
+                   (collected_at, mount_point, total_bytes, used_bytes, free_bytes)
+               VALUES (%s, %s, %s, %s, %s)
+               ON CONFLICT DO NOTHING""",
+             (collected_at, row["mount_point"], row["total_bytes"],
              row["used_bytes"], row["free_bytes"]))
 
 # save one reading

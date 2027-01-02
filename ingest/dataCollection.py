@@ -151,10 +151,57 @@ def insert_disk_usage(conn, collected_at, rows):
              (collected_at, row["mount_point"], row["total_bytes"],
              row["used_bytes"], row["free_bytes"]))
 
+def get_drive_id(conn, drive):
+    """Find the drive's ID, adding the drive the first time we see it."""
+    if drive["state"] == "active":
+        conn.execute(
+            """INSERT INTO raw.drives (model, serial_number, capacity_bytes)
+               VALUES (%s, %s, %s)
+               ON CONFLICT (serial_number) DO NOTHING""",
+            (drive["model"], drive["serial_number"], drive["capacity_bytes"]))
+        row = conn.execute(
+            "SELECT drive_id FROM raw.drives WHERE serial_number = %s",
+            (drive["serial_number"],)).fetchone()
+    else:
+        # asleep or failed read: no serial number, so reuse the drive we already know
+        row = conn.execute(
+            "SELECT drive_id FROM raw.drives ORDER BY first_seen_at DESC LIMIT 1"
+        ).fetchone()
+    return row[0] if row else None
+
+def insert_drive(conn, collected_at, drive):
+    drive_id = get_drive_id(conn, drive)
+    if drive_id is None:
+        log.warning("no known drive yet, skipping %s reading", drive["state"])
+        return
+    row = conn.execute(
+        """INSERT INTO raw.drive_readings
+               (drive_id, collected_at, state, smart_passed, temperature_c, power_on_hours)
+           VALUES (%s, %s, %s, %s, %s, %s)
+           ON CONFLICT (drive_id, collected_at) DO NOTHING
+           RETURNING reading_id""",
+        (drive_id, collected_at, drive["state"], drive.get("smart_passed"),
+         drive.get("temperature_c"), drive.get("power_on_hours"))).fetchone()
+    if row is None or not drive.get("attributes"):
+        return  # already stored for this timestamp, or nothing more to store
+    reading_id = row[0]
+    with conn.cursor() as cur:
+        cur.executemany(
+            """INSERT INTO raw.smart_attributes
+                   (reading_id, attribute_id, attribute_name, value, worst,
+                    threshold, raw_value, raw_text)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            [(reading_id, a["attribute_id"], a["attribute_name"], a["value"],
+              a["worst"], a["threshold"], a["raw_value"], a["raw_text"])
+             for a in drive["attributes"]])
+
 # save one reading
 def store_reading(reading):
+    """ Save one reading."""
     collected_at = datetime.fromisoformat(reading["collected_at"])
     with connect() as conn:  # commits on success, rolls back on error, then closes
+        if reading.get("drive"):
+            insert_drive(conn, collected_at, reading["drive"])
         if reading.get("host"):
             insert_host(conn, collected_at, reading["host"])
         if reading.get("disk_usage"):

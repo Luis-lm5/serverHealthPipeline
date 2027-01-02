@@ -42,7 +42,7 @@ def collect_host():
         
     return {"cpu_temp_c": cpuTemp,
             "uptime_seconds": secSinceBoot,
-            "load_1min": loadAvg,
+            "load_1m": loadAvg,
             "mem_available_bytes": memAvailable
             }
 
@@ -130,6 +130,25 @@ def connect():
     return psycopg.connect(host=s["DB_HOST"], dbname=s["DB_NAME"],
                            user=s["DB_USER"], password=s["DB_PASSWORD"],
                            connect_timeout=10)
+# INSERT INTO raw.host_metrics
+def insert_host(conn, collected_at, host):
+    conn.execute((collected_at, host["cpu_temp_c"], host["uptime_seconds"],
+         host["load_1m"], host["mem_available_bytes"]))
+
+# INSERT INTO raw.disk_usage
+def insert_disk_usage(conn, collected_at, rows):
+    for row in rows:
+        conn.execute((collected_at, row["mount_point"], row["total_bytes"],
+             row["used_bytes"], row["free_bytes"]))
+
+# save one reading
+def store_reading(reading):
+    collected_at = datetime.fromisoformat(reading["collected_at"])
+    with connect() as conn:  # commits on success, rolls back on error, then closes
+        if reading.get("host"):
+            insert_host(conn, collected_at, reading["host"])
+        if reading.get("disk_usage"):
+            insert_disk_usage(conn, collected_at, reading["disk_usage"])
 
 # to combine all readings into one 
 def main():
@@ -154,8 +173,13 @@ def main():
     if args.dry_run:
         print(json.dumps(reading, indent=2))
         return 0
-    log.error("database storage is added in Phase 3; use --dry-run for now")
-    return 1
+    try:
+        store_reading(reading)
+    except Exception:
+        log.exception("storing the reading failed")
+        return 1
+    log.info("stored reading for %s", reading["collected_at"])
+    return 0
 
 if __name__ == "__main__":
     sys.exit(main())
